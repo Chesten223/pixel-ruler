@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pixel Ruler &amp; Screen Measurement</title>
+<meta name="description" content="Pixel ruler and screen measurement tool with overlay rulers, distance measurement, area selection, color picker, guide lines, and snap-to-grid.">
+<meta property="og:title" content="Pixel Ruler &amp; Screen Measurement">
+<meta property="og:description" content="Measure pixels on screen with rulers, distance tool, area selection, color picker, and guide lines.">
+<meta property="og:type" content="website">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#0a0a0a;--card:#111827;--accent:#22c55e;--text:#e5e7eb;--border:#1f2937;--muted:#6b7280;--danger:#ef4444;--warn:#f59e0b}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,sans-serif;font-size:13px;user-select:none}
+body{cursor:crosshair;position:relative}
+#ruler-h,#ruler-v{position:fixed;background:var(--card);z-index:1000;overflow:hidden}
+#ruler-h{top:0;left:30px;right:0;height:30px;border-bottom:1px solid var(--border)}
+#ruler-v{top:30px;left:0;width:30px;bottom:0;border-right:1px solid var(--border)}
+#ruler-corner{position:fixed;top:0;left:0;width:30px;height:30px;background:var(--card);z-index:1001;border-right:1px solid var(--border);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--muted)}
+.ruler-mark{position:absolute;color:var(--muted);font-size:9px}
+#ruler-h .ruler-mark{bottom:2px;transform:translateX(-50%)}
+#ruler-v .ruler-mark{right:3px;transform:translateY(-50%);writing-mode:vertical-lr;text-orientation:mixed}
+.ruler-tick{position:absolute;background:var(--muted)}
+#ruler-h .ruler-tick{bottom:0;left:0;width:1px}
+#ruler-v .ruler-tick{right:0;top:0;height:1px}
+#crosshair-h,#crosshair-v{position:fixed;pointer-events:none;z-index:999}
+#crosshair-h{left:30px;right:0;height:1px;background:rgba(34,197,94,0.4)}
+#crosshair-v{top:30px;bottom:0;width:1px;background:rgba(34,197,94,0.4)}
+#canvas{position:fixed;top:30px;left:30px;right:0;bottom:0;z-index:998}
+#toolbar{position:fixed;top:36px;left:36px;z-index:1002;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:6px;display:flex;gap:4px;flex-wrap:wrap;max-width:420px;box-shadow:0 4px 24px rgba(0,0,0,0.5)}
+#toolbar button{background:transparent;border:1px solid var(--border);color:var(--text);padding:5px 10px;border-radius:5px;cursor:pointer;font-size:11px;white-space:nowrap;transition:all .15s}
+#toolbar button:hover{background:var(--border)}
+#toolbar button.active{background:var(--accent);color:#000;border-color:var(--accent);font-weight:600}
+#toolbar .sep{width:1px;background:var(--border);margin:2px 4px}
+#info-panel{position:fixed;top:36px;right:10px;z-index:1002;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px;min-width:180px;font-size:12px;line-height:1.8;box-shadow:0 4px 24px rgba(0,0,0,0.5)}
+#info-panel .label{color:var(--muted)}
+#info-panel .value{color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums}
+#color-preview{width:20px;height:20px;border-radius:4px;border:1px solid var(--border);display:inline-block;vertical-align:middle;margin-left:6px}
+#snap-select{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:5px;padding:4px 6px;font-size:11px;cursor:pointer}
+#snap-select:focus{outline:1px solid var(--accent)}
+.guide-h,.guide-v{position:fixed;z-index:997;pointer-events:auto}
+.guide-h{left:30px;right:0;height:1px;background:rgba(239,68,68,0.6);cursor:ns-resize}
+.guide-v{top:30px;bottom:0;width:1px;background:rgba(239,68,68,0.6);cursor:ew-resize}
+.guide-h::before,.guide-v::before{content:'';position:absolute;background:var(--danger);border-radius:1px}
+.guide-h::before{width:10px;height:10px;top:-5px;left:-5px;border-radius:50%;opacity:0}
+.guide-h:hover::before,.guide-v:hover::before{opacity:1}
+.guide-v::before{width:10px;height:10px;top:-5px;left:-5px;border-radius:50%;opacity:0}
+.guide-label{position:absolute;font-size:9px;color:var(--danger);background:rgba(17,24,39,0.9);padding:1px 4px;border-radius:2px;white-space:nowrap;pointer-events:none}
+.guide-h .guide-label{left:4px;top:-14px}
+.guide-v .guide-label{top:4px;left:6px}
+#selection-box{position:fixed;border:1.5px dashed var(--accent);background:rgba(34,197,94,0.06);z-index:996;pointer-events:none;display:none}
+#selection-box .dim{position:absolute;font-size:10px;color:var(--accent);background:rgba(17,24,39,0.9);padding:1px 5px;border-radius:3px;white-space:nowrap}
+#selection-box .dim-w{bottom:-18px;left:50%;transform:translateX(-50%)}
+#selection-box .dim-h{right:-60px;top:50%;transform:translateY(-50%)}
+#measurement-line{position:fixed;z-index:997;pointer-events:none;display:none}
+#measurement-line .line{position:absolute;background:var(--warn);height:2px;transform-origin:0 50%}
+#measurement-line .label{position:absolute;font-size:10px;color:var(--warn);background:rgba(17,24,39,0.9);padding:1px 5px;border-radius:3px;white-space:nowrap;transform:translate(-50%,-50%)}
+#zoom-indicator{position:fixed;bottom:10px;right:10px;z-index:1002;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:11px;box-shadow:0 4px 24px rgba(0,0,0,0.5)}
+#zoom-indicator canvas{border:1px solid var(--border);border-radius:3px;margin-top:4px;display:block}
+#export-toast{position:fixed;bottom:60px;left:50%;transform:translateX(-50%);background:var(--accent);color:#000;padding:8px 20px;border-radius:6px;font-weight:600;font-size:13px;z-index:1003;opacity:0;transition:opacity .3s;pointer-events:none}
+#export-toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div id="ruler-corner">PX</div>
+<canvas id="ruler-h"></canvas>
+<canvas id="ruler-v"></canvas>
+<div id="crosshair-h"></div>
+<div id="crosshair-v"></div>
+<canvas id="canvas"></canvas>
+<div id="toolbar">
+<button id="btn-area" class="active" title="Area Selection (A)">Area</button>
+<button id="btn-distance" title="Distance Measurement (D)">Distance</button>
+<button id="btn-color" title="Color Picker (C)">Color</button>
+<button id="btn-guides" title="Toggle Guide Lines (G)">Guides</button>
+<div class="sep"></div>
+<label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--muted)">Snap
+<select id="snap-select"><option value="1">1px</option><option value="5">5px</option><option value="10" selected>10px</option></select>
+</label>
+<div class="sep"></div>
+<button id="btn-clear" title="Clear All (X)">Clear</button>
+<button id="btn-export" title="Export Screenshot (E)">Export</button>
+</div>
+<div id="info-panel">
+<div><span class="label">X: </span><span class="value" id="info-x">0</span> <span class="label">Y: </span><span class="value" id="info-y">0</span></div>
+<div><span class="label">W: </span><span class="value" id="info-w">—</span> <span class="label">H: </span><span class="value" id="info-h">—</span></div>
+<div><span class="label">Dist: </span><span class="value" id="info-dist">—</span></div>
+<div><span class="label">Color: </span><span class="value" id="info-color">#000000</span><span id="color-preview"></span></div>
+<div><span class="label">Guides: </span><span class="value" id="info-guides">0</span></div>
+</div>
+<div id="selection-box"><span class="dim dim-w"></span><span class="dim dim-h"></span></div>
+<div id="measurement-line"><div class="line"></div><div class="label"></div></div>
+<div id="zoom-indicator">
+Zoom <span id="zoom-level">2×</span>
+<canvas id="zoom-canvas" width="120" height="120"></canvas>
+</div>
+<div id="export-toast">Copied to clipboard!</div>
+
+<script>
+(function(){
+const R=30;
+const canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d');
+const rulerH=document.getElementById('ruler-h');
+const rulerV=document.getElementById('ruler-v');
+const ctxH=rulerH.getContext('2d');
+const ctxV=rulerV.getContext('2d');
+const crossH=document.getElementById('crosshair-h');
+const crossV=document.getElementById('crosshair-v');
+const selBox=document.getElementById('selection-box');
+const mLine=document.getElementById('measurement-line');
+const zoomCanvas=document.getElementById('zoom-canvas');
+const zoomCtx=zoomCanvas.getContext('2d');
+const $=id=>document.getElementById(id);
+
+let mode='area';
+let snapSize=10;
+let mouseX=0,mouseY=0,snapX=0,snapY=0;
+let drawing=false,startX=0,startY=0;
+let guides=[];
+let guideDragging=null;
+let zoomMag=2;
+let areaRect=null;
+
+function snap(v){return Math.round(v/snapSize)*snapSize}
+
+function resize(){
+const w=window.innerWidth,h=window.innerHeight;
+canvas.width=w-R;canvas.height=h-R;
+canvas.style.width=(w-R)+'px';canvas.style.height=(h-R)+'px';
+rulerH.width=w-R;rulerH.height=30;
+rulerV.width=30;rulerV.height=h-R;
+drawRulers();redraw()
+}
+window.addEventListener('resize',resize);
+
+function drawRulers(){
+const w=rulerH.width,h=rulerH.height;
+ctxH.fillStyle='#111827';ctxH.fillRect(0,0,w,h);
+const step=snapSize>=10?10:5;
+for(let i=0;i<w;i+=step){
+const isMajor=i%(step*10)===0;
+const isMid=i%(step*5)===0;
+ctxH.fillStyle=isMajor?'#9ca3af':isMid?'#6b7280':'#374151';
+const bh=isMajor?14:isMid?10:6;
+ctxH.fillRect(i,h-bh,1,bh);
+if(isMajor){ctxH.fillStyle='#9ca3af';ctxH.font='9px system-ui';ctxH.fillText(i,i+2,h-16)}
+}
+const h2=rulerV.height;
+ctxV.fillStyle='#111827';ctxV.fillRect(0,0,30,h2);
+for(let i=0;i<h2;i+=step){
+const isMajor=i%(step*10)===0;
+const isMid=i%(step*5)===0;
+ctxV.fillStyle=isMajor?'#9ca3af':isMid?'#6b7280':'#374151';
+const bw=isMajor?14:isMid?10:6;
+ctxV.fillRect(30-bw,i,bw,1);
+if(isMajor){ctxV.save();ctxV.fillStyle='#9ca3af';ctxV.font='9px system-ui';ctxV.translate(14,i+2);ctxV.rotate(-Math.PI/2);ctxV.fillText(i,0,0);ctxV.restore()}
+}
+}
+
+function redraw(){
+ctx.clearRect(0,0,canvas.width,canvas.height);
+guides.forEach((g,i)=>{
+ctx.beginPath();ctx.strokeStyle='rgba(239,68,68,0.5)';ctx.lineWidth=1;
+if(g.dir==='h'){ctx.setLineDash([4,4]);ctx.moveTo(0,g.pos-R);ctx.lineTo(canvas.width,g.pos-R);ctx.setLineDash([]);
+ctx.fillStyle='rgba(239,68,68,0.8)';ctx.font='9px system-ui';ctx.fillText('↕ '+g.pos+'px',4,g.pos-R-3);
+}else{ctx.setLineDash([4,4]);ctx.moveTo(g.pos-R,0);ctx.lineTo(g.pos-R,canvas.height);ctx.setLineDash([]);
+ctx.fillStyle='rgba(239,68,68,0.8)';ctx.font='9px system-ui';ctx.fillText('↔ '+g.pos+'px',g.pos-R+4,12)}
+})
+}
+
+function updateCrosshair(x,y){
+snapX=snap(x);snapY=snap(y);
+crossH.style.top=y+'px';
+crossV.style.left=x+'px';
+$('info-x').textContent=snapX;
+$('info-y').textContent=snapY;
+drawZoom(x,y);
+}
+
+function drawZoom(cx,cy){
+const z=zoomMag;
+const s=120;
+zoomCtx.imageSmoothingEnabled=false;
+zoomCtx.clearRect(0,0,s,s);
+zoomCtx.fillStyle='#0a0a0a';zoomCtx.fillRect(0,0,s,s);
+const sc=s/16;
+const srcSize=16;
+const sx=Math.max(0,cx-R-srcSize/2);
+const sy=Math.max(0,cy-R-srcSize/2);
+try{zoomCtx.drawImage(canvas,Math.max(0,cx-R-srcSize/2),Math.max(0,cy-R-srcSize/2),srcSize,srcSize,0,0,s,s)}catch(e){}
+zoomCtx.strokeStyle='rgba(34,197,94,0.6)';zoomCtx.lineWidth=1;
+zoomCtx.strokeRect(s/2-sc/2,s/2-sc/2,sc,sc);
+}
+
+function getCanvasColor(x,y){
+const px=x-R,py=y-R;
+if(px<0||py<0||px>=canvas.width||py>=canvas.height)return{r:0,g:0,b:0};
+const d=ctx.getImageData(px,py,1,1).data;
+return{r:d[0],g:d[1],b:d[2]}
+}
+
+function toHex(r,g,b){return'#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join('')}
+function toRgb(r,g,b){return'rgb('+r+','+g+','+b+')'}
+
+function pickColor(x,y){
+const c=getCanvasColor(x,y);
+const hex=toHex(c.r,c.g,c.b);
+$('info-color').textContent=hex;
+$('color-preview').style.background=hex;
+}
+
+function updateSelection(x1,y1,x2,y2){
+const l=Math.min(x1,x2),t=Math.min(y1,y2);
+const r=Math.max(x1,x2),b=Math.max(y1,y2);
+const w=Math.abs(x2-x1),h=Math.abs(y2-y1);
+selBox.style.display='block';
+selBox.style.left=l+'px';selBox.style.top=t+'px';
+selBox.style.width=w+'px';selBox.style.height=h+'px';
+const wDim=selBox.querySelector('.dim-w');
+const hDim=selBox.querySelector('.dim-h');
+wDim.textContent=w+'px';hDim.textContent=h+'px';
+$('info-w').textContent=w;$('info-h').textContent=h;
+areaRect={x:l-R,y:t-R,w,h}
+}
+
+function updateDistance(x1,y1,x2,y2){
+const dx=x2-x1,dy=y2-y1;
+const dist=Math.round(Math.sqrt(dx*dx+dy*dy));
+mLine.style.display='block';
+const lineDiv=mLine.querySelector('.line');
+const labelDiv=mLine.querySelector('.label');
+const angle=Math.atan2(dy,dx);
+const len=Math.sqrt(dx*dx+dy*dy);
+lineDiv.style.left=x1+'px';lineDiv.style.top=y1+'px';
+lineDiv.style.width=len+'px';
+lineDiv.style.transform='rotate('+angle+'rad)';
+labelDiv.textContent=dist+'px';
+labelDiv.style.left=(x1+dx/2)+'px';
+labelDiv.style.top=(y1+dy/2)+'px';
+$('info-dist').textContent=dist+'px';
+$('info-w').textContent=Math.abs(dx)+'px';
+$('info-h').textContent=Math.abs(dy)+'px'
+}
+
+function clearAll(){
+selBox.style.display='none';
+mLine.style.display='none';
+$('info-w').textContent='—';$('info-h').textContent='—';$('info-dist').textContent='—';
+areaRect=null;
+guides=[];redraw();updateGuideCount()
+}
+
+function updateGuideCount(){$('info-guides').textContent=guides.length}
+
+function showToast(msg){const t=$('export-toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1500)}
+
+function exportScreenshot(){
+if(!areaRect){showToast('Draw an area first');return}
+const{x,y,w,h}=areaRect;
+const tmp=document.createElement('canvas');tmp.width=w;tmp.height=h;
+const tc=tmp.getContext('2d');
+tc.fillStyle='#0a0a0a';tc.fillRect(0,0,w,h);
+tc.drawImage(canvas,x,y,w,h,0,0,w,h);
+tmp.toBlob(blob=>{
+if(!blob){showToast('Export failed');return}
+const url=URL.createObjectURL(blob);
+const a=document.createElement('a');a.href=url;a.download='pixel-ruler-'+w+'x'+h+'.png';
+document.body.appendChild(a);a.click();document.body.removeChild(a);
+URL.revokeObjectURL(url);
+showToast('Screenshot saved ('+w+'×'+h+')')
+},'image/png')
+}
+
+function copyColor(){
+const hex=$('info-color').textContent;
+if(navigator.clipboard){navigator.clipboard.writeText(hex).then(()=>showToast('Color '+hex+' copied'))}
+}
+
+function setMode(m){
+mode=m;
+['area','distance','color'].forEach(k=>$('btn-'+k).classList.toggle('active',k===m));
+if(m!=='area'){selBox.style.display='none';areaRect=null;$('info-w').textContent='—';$('info-h').textContent='—'}
+if(m!=='distance'){mLine.style.display='none';$('info-dist').textContent='—'}
+}
+
+// Event handlers
+document.addEventListener('mousemove',e=>{
+mouseX=e.clientX;mouseY=e.clientY;
+updateCrosshair(e.clientX,e.clientY);
+
+if(guideDragging!==null){
+const g=guides[guideDragging];
+if(g.dir==='h')g.pos=snap(e.clientY);else g.pos=snap(e.clientX);
+redraw();return
+}
+
+if(drawing){
+if(mode==='area')updateSelection(startX,startY,snap(e.clientX),snap(e.clientY));
+else if(mode==='distance')updateDistance(startX,startY,snap(e.clientX),snap(e.clientY))
+}
+});
+
+document.addEventListener('mousedown',e=>{
+if(e.target.closest('#toolbar')||e.target.closest('#info-panel')||e.target.closest('#zoom-indicator')||e.target.closest('#snap-select'))return;
+
+// Check guide hit
+for(let i=0;i<guides.length;i++){
+const g=guides[i];
+if(g.dir==='h'&&Math.abs(e.clientY-g.pos)<6){guideDragging=i;return}
+if(g.dir==='v'&&Math.abs(e.clientX-g.pos)<6){guideDragging=i;return}
+}
+
+if(e.button===2)return;
+drawing=true;
+startX=snap(e.clientX);startY=snap(e.clientY);
+if(mode==='color')pickColor(e.clientX,e.clientY)
+});
+
+document.addEventListener('mouseup',e=>{
+if(guideDragging!==null){guideDragging=null;return}
+if(!drawing)return;
+drawing=false;
+if(mode==='area'){
+updateSelection(startX,startY,snap(e.clientX),snap(e.clientY))
+}else if(mode==='distance'){
+updateDistance(startX,startY,snap(e.clientX),snap(e.clientY))
+}
+});
+
+document.addEventListener('dblclick',e=>{
+if(e.target.closest('#toolbar')||e.target.closest('#info-panel')||e.target.closest('#zoom-indicator'))return;
+if(mode==='color'){copyColor();return}
+});
+
+// Toolbar buttons
+$('btn-area').onclick=()=>setMode('area');
+$('btn-distance').onclick=()=>setMode('distance');
+$('btn-color').onclick=()=>setMode('color');
+$('btn-guides').onclick=()=>{
+const active=$('btn-guides').classList.toggle('active');
+if(active){
+// Add a pair of guides
+guides.push({dir:'h',pos:snap(mouseY)},{dir:'v',pos:snap(mouseX)});
+redraw();updateGuideCount()
+}
+};
+$('btn-clear').onclick=clearAll;
+$('btn-export').onclick=exportScreenshot;
+$('snap-select').onchange=e=>{snapSize=parseInt(e.target.value);drawRulers()};
+
+// Zoom control
+$('zoom-indicator').addEventListener('wheel',e=>{
+e.preventDefault();
+if(e.deltaY<0)zoomMag=Math.min(8,zoomMag+1);
+else zoomMag=Math.max(1,zoomMag-1);
+$('zoom-level').textContent=zoomMag+'×';
+drawZoom(mouseX,mouseY)
+},{passive:false});
+
+// Keyboard shortcuts
+document.addEventListener('keydown',e=>{
+if(e.target.tagName==='SELECT')return;
+const k=e.key.toLowerCase();
+if(k==='a')setMode('area');
+else if(k==='d')setMode('distance');
+else if(k==='c')setMode('color');
+else if(k==='g'){$('btn-guides').click()}
+else if(k==='x')clearAll();
+else if(k==='e')exportScreenshot();
+else if(k==='escape'){drawing=false;selBox.style.display='none';mLine.style.display='none'}
+});
+
+// Draw background grid
+function drawGrid(){
+ctx.strokeStyle='rgba(31,41,55,0.5)';ctx.lineWidth=0.5;
+if(snapSize>=10){
+for(let x=0;x<canvas.width;x+=snapSize){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,canvas.height);ctx.stroke()}
+for(let y=0;y<canvas.height;y+=snapSize){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(canvas.width,y);ctx.stroke()}
+}
+}
+
+// Context menu prevention
+document.addEventListener('contextmenu',e=>{
+e.preventDefault();
+// Right-click to add guide at cursor
+if(mode!=='color'){
+guides.push({dir:'h',pos:snap(mouseY)});
+guides.push({dir:'v',pos:snap(mouseX)});
+redraw();updateGuideCount()
+}
+});
+
+// Init
+resize();
+drawGrid();
+
+// Sample content for measurement demo
+ctx.fillStyle='#111827';
+ctx.fillRect(200,150,300,200);
+ctx.strokeStyle='#1f2937';ctx.lineWidth=1;ctx.strokeRect(200,150,300,200);
+ctx.fillStyle='#22c55e';ctx.font='bold 16px system-ui';ctx.fillText('Sample Element',220,185);
+ctx.fillStyle='#6b7280';ctx.font='12px system-ui';ctx.fillText('300 × 200 px',220,210);
+ctx.fillStyle='#1f2937';ctx.fillRect(220,235,120,30);
+ctx.fillStyle='#22c55e';ctx.font='11px system-ui';ctx.fillText('Button',258,255);
+
+ctx.fillStyle='#111827';ctx.fillRect(560,150,180,180);
+ctx.strokeStyle='#1f2937';ctx.strokeRect(560,150,180,180);
+ctx.fillStyle='#6b7280';ctx.font='12px system-ui';ctx.fillText('180 × 180 px',580,245);
+
+ctx.fillStyle='#111827';ctx.fillRect(200,400,540,60);
+ctx.strokeStyle='#1f2937';ctx.strokeRect(200,400,540,60);
+ctx.fillStyle='#6b7280';ctx.font='12px system-ui';ctx.fillText('540 × 60 px — Full Width Bar',220,436);
+
+})();
+</script>
+</body>
+</html>
